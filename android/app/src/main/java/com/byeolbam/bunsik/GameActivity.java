@@ -1,8 +1,13 @@
 package com.byeolbam.bunsik;
 
 import android.app.Activity;
+import android.content.Context;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
@@ -41,6 +46,12 @@ public class GameActivity extends Activity {
                 runOnUiThread(() -> GameActivity.this.showRewardedAd(ticket));
             }
         }, "AndroidAds");
+        game.addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public void vibrate(String kind) {
+                runOnUiThread(() -> GameActivity.this.triggerHaptic(kind));
+            }
+        }, "AndroidHaptics");
         game.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -51,6 +62,51 @@ public class GameActivity extends Activity {
         setContentView(frame);
         game.loadUrl("file:///android_asset/index.html");
         new Thread(() -> MobileAds.initialize(this, status -> {})).start();
+    }
+
+    @SuppressWarnings("deprecation")
+    private Vibrator getVibrator() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+            return vm != null ? vm.getDefaultVibrator() : null;
+        }
+        return (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+    }
+
+    private void triggerHaptic(String kind) {
+        try {
+            Vibrator vibrator = getVibrator();
+            if (vibrator == null || !vibrator.hasVibrator()) return;
+            String key = kind != null ? kind : "tap";
+            VibrationEffect effect;
+            switch (key) {
+                case "timing-hit":
+                    effect = VibrationEffect.createWaveform(new long[]{0, 18, 28, 28}, new int[]{0, 130, 0, 210}, -1);
+                    break;
+                case "serve":
+                    effect = VibrationEffect.createOneShot(26, 135);
+                    break;
+                case "fever":
+                case "celebrate":
+                case "rank-up":
+                    effect = VibrationEffect.createWaveform(new long[]{0, 22, 32, 30, 32, 48}, new int[]{0, 140, 0, 180, 0, 230}, -1);
+                    break;
+                case "burnt":
+                case "error":
+                    effect = VibrationEffect.createWaveform(new long[]{0, 48, 36, 56}, new int[]{0, 180, 0, 140}, -1);
+                    break;
+                case "event":
+                    effect = VibrationEffect.createWaveform(new long[]{0, 26, 44, 42}, new int[]{0, 150, 0, 200}, -1);
+                    break;
+                case "upgrade":
+                    effect = VibrationEffect.createWaveform(new long[]{0, 16, 26, 26}, new int[]{0, 110, 0, 170}, -1);
+                    break;
+                default:
+                    effect = VibrationEffect.createOneShot(14, 75);
+                    break;
+            }
+            vibrator.vibrate(effect);
+        } catch (Throwable ignored) {}
     }
 
     private void reportAdResult(int ticket, boolean rewarded, String reason) {

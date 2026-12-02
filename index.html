@@ -17,12 +17,12 @@
       <div class="brand"><img class="brand-mark" src="assets/logo.png" alt=""><div><h1>분식<span>타이쿤</span></h1><p id="daily-goal" aria-live="polite"></p></div></div>
       <nav aria-label="게임 화면">
         <button data-page="play" aria-current="page"><i data-icon="store"></i><span>영업</span></button>
-        <button data-page="manage"><i data-icon="upgrade"></i><span>관리</span></button>
+        <button data-page="manage"><i data-icon="upgrade"></i><span>관리</span><em class="nav-dot" id="manage-dot" hidden></em></button>
         <button data-page="regulars"><i data-icon="heart"></i><span>단골</span></button>
         <button data-page="journal"><i data-icon="book"></i><span>일지</span></button>
         <button data-page="achievements"><i data-icon="trophy"></i><span>업적</span></button>
       </nav>
-      <div class="tools"><button id="sound" class="icon-button" aria-label="효과음 켜기"><i data-icon="muted"></i></button><button id="settings" class="icon-button" aria-label="설정" title="설정"><i data-icon="gear"></i></button></div>
+      <div class="tools"><button id="night-market-tool" class="icon-button nm-tool" aria-label="야시장 챌린지" title="야시장 챌린지" hidden><i data-icon="moon"></i></button><button id="sound" class="icon-button" aria-label="효과음 끄기"><i data-icon="sound"></i></button><button id="settings" class="icon-button" aria-label="설정" title="설정"><i data-icon="gear"></i></button></div>
     </header>
     <main>
       <section id="play" aria-label="가게 영업">
@@ -41,22 +41,24 @@
               <div id="float-layer" class="float-layer" aria-hidden="true"></div>
             </div>
             <span class="scene-period" id="scene-period"></span>
+            <button id="nm-exit" class="nm-exit" hidden>야시장 종료</button>
             <div class="scene-badges" id="scene-badges" aria-live="polite"></div>
           </div>
           <div class="hud">
             <div class="shift"><i id="shift-icon"></i><b id="day">1일차</b><span id="time">07:00</span></div>
-            <div class="daily-count"><i data-icon="ticket"></i><span>판매</span><b id="served">0건</b></div>
-            <div class="grade" aria-label="가게 평점"><i aria-hidden="true">★</i><b id="rating">—</b></div>
-            <div class="wallet"><i data-icon="coin"></i><span>보유 자금</span><b id="balance">10,000원</b></div>
+            <div class="daily-count"><i data-icon="ticket"></i><span id="served-label">판매</span><b id="served">0건</b></div>
+            <div class="grade" id="grade-hud" aria-label="가게 평점"><i aria-hidden="true">★</i><b id="rating">—</b></div>
+            <div class="wallet"><i data-icon="coin"></i><span id="balance-label">보유 자금</span><b id="balance">10,000원</b></div>
           </div>
         </div>
+        <div id="tutorial-bar" class="tutorial-bar" role="status" aria-live="polite" hidden></div>
         <div class="workbench">
           <section class="panel queue-panel">
             <div class="panel-head"><h2><i data-icon="people"></i>대기 주문</h2><span class="count" id="queue-count">1 / 5명</span></div>
             <div class="queue-body"><div id="current-order"></div><div class="waiting-head"><h3>다음 손님</h3><small id="arrival"></small></div><ol id="waiting" aria-label="다음 주문 순서"></ol></div>
           </section>
           <section class="panel kitchen-panel">
-            <div class="panel-head"><h2><i data-icon="pan"></i>조리대</h2><button id="cookbook" class="text-button"><i data-icon="book"></i>메뉴판 <b>9</b><i data-icon="chevron"></i></button></div>
+            <div class="panel-head"><h2><i data-icon="pan"></i>조리대</h2><button id="cookbook" class="text-button"><i data-icon="book"></i>메뉴판 <b id="menu-count">4/9</b><i data-icon="chevron"></i></button></div>
             <div class="kitchen-body" id="kitchen"></div>
           </section>
         </div>

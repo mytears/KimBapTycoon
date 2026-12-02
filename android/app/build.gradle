@@ -9,6 +9,14 @@ def webAssets = tasks.register('syncWebAssets', Sync) {
     into layout.buildDirectory.dir('generated/webAssets')
 }
 
+def localProps = new Properties()
+def localPropsFile = rootProject.file('local.properties')
+if (localPropsFile.exists()) {
+    localPropsFile.withInputStream { localProps.load(it) }
+}
+def configuredAdmobAppId = project.findProperty('admobAppId') ?: localProps.getProperty('admobAppId')
+def configuredRewardedAdUnitId = project.findProperty('rewardedAdUnitId') ?: localProps.getProperty('rewardedAdUnitId')
+
 android {
     namespace 'com.byeolbam.bunsik'
     compileSdk 35
@@ -16,10 +24,10 @@ android {
         applicationId 'com.byeolbam.bunsik'
         minSdk 26
         targetSdk 35
-        versionCode 14
-        versionName '1.13'
-        manifestPlaceholders.admobAppId = project.findProperty('admobAppId') ?: 'ca-app-pub-3940256099942544~3347511713'
-        resValue 'string', 'rewarded_ad_unit_id', project.findProperty('rewardedAdUnitId') ?: 'ca-app-pub-3940256099942544/5224354917'
+        versionCode 15
+        versionName '1.14'
+        manifestPlaceholders.admobAppId = configuredAdmobAppId ?: 'ca-app-pub-3940256099942544~3347511713'
+        resValue 'string', 'rewarded_ad_unit_id', configuredRewardedAdUnitId ?: 'ca-app-pub-3940256099942544/5224354917'
     }
     sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/webAssets'))
 }
@@ -27,8 +35,8 @@ android {
 tasks.named('preBuild').configure { dependsOn webAssets }
 tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
     doFirst {
-        if (!project.hasProperty('admobAppId') || !project.hasProperty('rewardedAdUnitId')) {
-            throw new GradleException('Release builds require -PadmobAppId and -PrewardedAdUnitId')
+        if (!configuredAdmobAppId || !configuredRewardedAdUnitId) {
+            throw new GradleException('Release builds require admobAppId and rewardedAdUnitId via -P or local.properties')
         }
     }
 }

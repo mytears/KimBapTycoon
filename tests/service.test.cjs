@@ -16,7 +16,12 @@ function engine(random = () => .5) {
         dumplingMenu, menus, buyUpgrade, salePrice, setFeaturedMenu, featuredPriceBonus,
         isFever, feverDuration, guestProfiles, guestRank, weathers, dailyGoals, staffAutoDelay,
         achievements, achievementCounts, achievementProgress, goalReward, dailyGoalReward,
-        earnedTitles, decorPrice, applyDecor, installStove, upgradeStove, shopName, guests })
+        earnedTitles, decorPrice, applyDecor, installStove, upgradeStove, shopName, guests,
+        starterMenus, allMenuIds, isMenuUnlocked, unlockMenu, setRecipes, availableSets,
+        applyTopping, plateSetItem, setOrderReadiness, pendingItems, prepCards, choosePrepCard,
+        shopGrades, shopGradeStatus, promoteShop, shopProps, unlockedProps, toggleProp, activePropTip,
+        startNightMarket, finishNightMarket, isNightMarket, isNightMarketUnlocked, nightMarketDuration,
+        isRush, isViral, triggerMiddayEvent, dismissTutorial, admit, rushClearReward, vipSuccessBonus, viralServeTip, propTipEach })
   `, { Math: math });
 }
 function withOrder(e) {
@@ -28,10 +33,11 @@ function withOrder(e) {
 function finish(e, s, ticket) {
   const slot = s.stations.findIndex(k => k?.ticket === ticket);
   const order = s.queue.find(q => q.id === ticket);
-  e.advance(s, e.stepDuration(s, slot, order.menu));
+  const dur = e.stepDuration(s, slot, order.menu, !!order.bulk);
+  e.advance(s, dur);
   for (const step of [1, 2]) {
-    assert.ok(e.prepareStep(s, ticket, step));
-    e.advance(s, e.stepDuration(s, slot, order.menu));
+    assert.ok(e.prepareStep(s, ticket, step, slot));
+    e.advance(s, dur);
   }
 }
 
@@ -233,7 +239,7 @@ test("old shifts keep money and recipe progress and apply new patience to elapse
   old.queue[0].entered = 190000; old.queue[0].expires = 250000; old.stations[0].finish = 200900;
   delete old.stations[0].burnAt; delete old.stations[0].burnt;
   const s = e.restore(old);
-  assert.equal(s.version, 14); assert.equal(s.balance, 48000); assert.equal(s.served, 3);
+  assert.equal(s.version, 15); assert.equal(s.balance, 48000); assert.equal(s.served, 3);
   assert.equal(s.promotion, 0); assert.equal(s.hospitality, 0);
   assert.equal(s.goal.id, "fast"); assert.equal(s.goal.progress, 0);
   assert.equal(s.staff, 0);
@@ -345,6 +351,8 @@ test("a timing hit makes the third step available immediately on every menu and 
   for (const [menu, dish] of e.menus.entries()) {
     for (const [percent, expected] of [[0, "missed"], [dish.timing.from, "hit"], [dish.timing.from + 40, "hit"], [96, "missed"], [null, null]]) {
       let s = e.fresh();
+      s.unlockedMenus = e.allMenuIds.slice();
+      s.goal = { id: "crispy", progress: 0 };
       s.deck[0] = menu;
       e.advance(s, s.nextArrival);
       const ticket = s.queue[0].id;
@@ -441,6 +449,8 @@ test("service training adds 0.2 stars per level with a five-star cap and keeps b
 
 test("a completed goal pays once at settlement and rotates the next day", () => {
   const e = engine(), s = e.fresh();
+  s.unlockedMenus = e.allMenuIds.slice();
+  s.goal = { id: "crispy", progress: 0 };
   s.deck[0] = e.dumplingMenu;
   e.advance(s, s.nextArrival);
   const ticket = s.queue[0].id;
@@ -509,11 +519,11 @@ test("known milestones carry over from older saves and the seventh closing unloc
   assert.equal(restored.day, 8);
 });
 
-test("thirty achievements have unique titles and both milestones use each dish's own saved count", () => {
+test("thirty-six achievements have unique titles and both milestones use each dish's own saved count", () => {
   const e = engine(), catalog = e.achievements;
-  assert.equal(catalog.length, 30);
-  assert.equal(new Set(catalog.map(a => a.id)).size, 30);
-  assert.equal(new Set(catalog.map(a => a.title)).size, 30);
+  assert.equal(catalog.length, 36);
+  assert.equal(new Set(catalog.map(a => a.id)).size, 36);
+  assert.equal(new Set(catalog.map(a => a.title)).size, 36);
   assert.equal(catalog.find(a => a.id === "ramen-200").title, "라면의 달인");
   for (const [menu] of e.menus.entries()) {
     const milestones = catalog.filter(a => a.menu === menu);
@@ -650,10 +660,11 @@ test("guest affinity ranks unlock tips and star bonuses with double gain on favo
 
 test("weather forecasts, featured menu synergy, and expanded daily goals work across days", () => {
   const e = engine(() => .5), s = e.fresh();
-  assert.equal(Object.keys(e.dailyGoals).length, 12);
+  assert.equal(Object.keys(e.dailyGoals).length, 14);
   assert.equal(s.weather, "clear");
   assert.ok(e.setFeaturedMenu(s, 2));
   assert.equal(s.featuredMenu, 2);
+  assert.equal(e.setFeaturedMenu(s, 6), false);
   s.nextWeather = "rainy";
   e.advance(s, e.shiftDuration - s.elapsed);
   e.settleDay(s, 2);
@@ -661,6 +672,8 @@ test("weather forecasts, featured menu synergy, and expanded daily goals work ac
   assert.equal(s.featuredMenu, 2);
   assert.equal(e.salePrice(s, 2), e.menus[2].price + e.weathers.rainy.priceBonus + e.featuredPriceBonus);
 
+  s.balance = 100_000;
+  assert.ok(e.unlockMenu(s, 6));
   e.advance(s, s.nextArrival);
   assert.ok(e.setFeaturedMenu(s, 6));
   assert.equal(s.featuredMenu, 2);
@@ -693,19 +706,275 @@ test("staff Lv.2 extends burn delay and timing window, and Lv.3 auto-starts pend
   assert.equal(s.stations[0].ticket, s.queue[0].id);
 });
 
-test("v13 saves migrate cleanly to v14 without losing active orders or records", () => {
+test("v13 saves migrate cleanly to v15 keeping all 9 menus and active orders intact", () => {
   const e = engine(() => .5), s = withOrder(e);
   s.version = 13;
   delete s.combo; delete s.dayBestCombo; delete s.feverUntil; delete s.staffAutoAt;
   delete s.weather; delete s.nextWeather; delete s.featuredMenu; delete s.nextFeaturedMenu;
   delete s.records.bestCombo; delete s.records.guestVisits; delete s.records.guestAffinity;
+  delete s.unlockedMenus; delete s.shopGrade; delete s.haptics; delete s.tutorialStep;
   const finishBefore = s.stations[0].finish;
   const restored = e.restore(JSON.parse(JSON.stringify(s)));
-  assert.equal(restored.version, 14);
+  assert.equal(restored.version, 15);
   assert.equal(restored.stations[0].finish, finishBefore);
   assert.equal(restored.weather, "clear");
   assert.equal(restored.featuredMenu, 0);
   assert.equal(restored.combo, 0);
+  assert.equal(restored.unlockedMenus.length, 9);
+  assert.equal(restored.tutorialStep, null);
+  assert.equal(restored.haptics, true);
   assert.equal(restored.records.guestAffinity.length, 21);
   assert.equal(restored.records.guestVisits.length, 21);
+});
+
+
+test("progressive menu unlocking starts with four classics and unlocks menu-master at nine", () => {
+  const e = engine(() => .5), s = e.fresh();
+  assert.deepEqual(Array.from(s.unlockedMenus), [0, 1, 2, 3]);
+  assert.equal(s.sound, true);
+  assert.equal(s.haptics, true);
+  assert.equal(s.tutorialStep, 0);
+  assert.equal(e.unlockMenu(s, 6), false); // too expensive with 10,000 balance
+  assert.ok(e.unlockMenu(s, 5)); // 순대 8,000원
+  assert.equal(s.balance, 2000);
+  assert.equal(e.isMenuUnlocked(s, 5), true);
+  assert.equal(e.unlockMenu(s, 5), false); // already unlocked
+  s.balance = 500_000;
+  for (const m of [4, 6, 7, 8]) assert.ok(e.unlockMenu(s, m));
+  assert.equal(s.unlockedMenus.length, 9);
+  assert.ok(s.celebration?.unlocked.includes("menu-master"));
+});
+
+test("custom topping requests grant bonus tip and boost rating, while skipping slightly lowers rating", () => {
+  const e = engine(() => .5), s = withOrder(e);
+  const order = s.queue[0];
+  order.topping = { id: "cheese-roll", name: "치즈 추가", bonus: 700 };
+  finish(e, s, order.id);
+  assert.equal(e.applyTopping(s, order.id, 0).bonus, 700);
+  assert.equal(e.applyTopping(s, order.id, 0), null);
+  const res = e.serve(s, order.id, 0);
+  assert.equal(res.toppingTip, 700);
+  assert.equal(res.missedTopping, false);
+  assert.equal(s.records.toppingsServed, 1);
+
+  e.advance(s, s.nextArrival - s.elapsed);
+  const second = s.queue[0];
+  second.topping = { id: "cheese-roll", name: "치즈 추가", bonus: 700 };
+  assert.ok(e.placeDish(s, 0, second.menu));
+  finish(e, s, second.id);
+  e.advance(s, second.entered + 10_500 - s.elapsed);
+  const missed = e.serve(s, second.id, 0);
+  assert.equal(missed.toppingTip, 0);
+  assert.equal(missed.missedTopping, true);
+  assert.equal(missed.stars, 3.5); // base 4 - 0.5 missed topping
+});
+
+test("set orders cook across two stoves, support safe tray plating, and pay set bonus", () => {
+  const e = engine(() => .5), s = e.fresh();
+  s.balance = 50_000;
+  assert.ok(e.installStove(s));
+  e.advance(s, s.nextArrival);
+  const order = s.queue[0];
+  order.menu = 0; // 야채김밥
+  order.set = { id: "gim-ra", name: "김라 세트", sideMenu: 2, bonus: 1200, mainPlated: false, sidePlated: false, mainTiming: 0, sideTiming: 0 };
+  order.expires = order.entered + 58_000;
+
+  assert.equal(e.pendingItems(s).length, 2);
+  assert.ok(e.placeDish(s, 0, 0));
+  assert.ok(e.placeDish(s, 1, 2));
+  assert.equal(s.stations[0].part, "main");
+  assert.equal(s.stations[1].part, "side");
+
+  // Finish main on slot 0 and plate it to tray
+  e.advance(s, e.stepDuration(s, 0, 0));
+  assert.ok(e.prepareStep(s, order.id, 1, 0));
+  e.advance(s, e.stepDuration(s, 0, 0));
+  assert.ok(e.prepareStep(s, order.id, 2, 0));
+  e.advance(s, e.stepDuration(s, 0, 0));
+  const plated = e.plateSetItem(s, order.id, 0);
+  assert.equal(plated.part, "main");
+  assert.equal(plated.allPlated, false);
+  assert.equal(s.stations[0], null);
+  assert.equal(order.set.mainPlated, true);
+  assert.equal(e.serve(s, order.id), null); // side not ready yet
+
+  // Finish side on slot 1 and serve directly
+  const st1 = s.stations[1];
+  if (st1.finish != null) e.advance(s, st1.finish - s.elapsed);
+  assert.ok(e.prepareStep(s, order.id, 1, 1));
+  e.advance(s, e.stepDuration(s, 1, 2));
+  assert.ok(e.prepareStep(s, order.id, 2, 1));
+  e.advance(s, e.stepDuration(s, 1, 2));
+  assert.equal(e.setOrderReadiness(s, order).bothReady, true);
+  const expectedPrice = e.salePrice(s, 0) + e.salePrice(s, 2);
+  const res = e.serve(s, order.id, 1);
+  assert.equal(res.set.name, "김라 세트");
+  assert.equal(res.price, expectedPrice);
+  assert.equal(res.setBonus, 1200);
+  assert.equal(s.records.setsServed, 1);
+  assert.equal(s.records.dishSales[0], 1);
+  assert.equal(s.records.dishSales[2], 1);
+  assert.ok(s.stations.every(st => st === null));
+});
+
+test("morning prep 3-choice cards always include a free card and apply daily buffs", () => {
+  const e = engine(() => .5), s = e.fresh();
+  assert.equal(s.prepResolved, true);
+  e.advance(s, e.shiftDuration);
+  e.settleDay(s);
+  assert.equal(s.day, 2);
+  assert.equal(s.prepResolved, false);
+  assert.equal(s.prepChoices.length, 3);
+  assert.ok(s.prepChoices.some(id => e.prepCards.find(c => c.id === id).cost === 0));
+
+  s.prepChoices = ["free-broth", "morning-market", "high-flame"];
+  const priceBefore = e.salePrice(s, 0);
+  assert.ok(e.choosePrepCard(s, "morning-market"));
+  assert.equal(s.prepResolved, true);
+  assert.equal(s.activeBuff, "morning-market");
+  assert.equal(s.balance, 6000);
+  assert.equal(e.salePrice(s, 0), priceBefore + 500);
+  const reloaded = e.restore(JSON.parse(JSON.stringify(s)));
+  assert.equal(reloaded.activeBuff, "morning-market");
+  assert.equal(reloaded.prepResolved, true);
+});
+
+test("mid-day rush, VIP blogger viral buff, and bulk 2x orders pay their event bonuses", () => {
+  const e = engine(() => .5), s = e.fresh();
+  s.day = 2;
+  s.eventKind = "rush";
+  const rushEv = e.triggerMiddayEvent(s);
+  assert.equal(rushEv.type, "event-rush");
+  assert.equal(e.isRush(s), true);
+  for (let i = 0; i < 4; i++) {
+    if (!s.queue.length) e.advance(s, s.nextArrival - s.elapsed);
+    const q = s.queue[0];
+    q.set = null; q.topping = null;
+    assert.ok(e.placeDish(s, 0, q.menu));
+    finish(e, s, q.id);
+    const res = e.serve(s, q.id);
+    assert.equal(res.rushTip, 500);
+    if (i === 3) {
+      assert.equal(res.rushClearedNow, true);
+      assert.equal(res.rushClearBonus, e.rushClearReward);
+    }
+  }
+  assert.equal(s.records.rushCleared, 1);
+
+  // Test VIP blogger triggering viral buff
+  s.queue = []; s.stations.fill(null); s.rushUntil = null;
+  const vipOrder = e.admit(s, { vip: true });
+  assert.equal(vipOrder.vip, true);
+  assert.ok(e.placeDish(s, 0, vipOrder.menu));
+  finish(e, s, vipOrder.id);
+  const vipRes = e.serve(s, vipOrder.id);
+  assert.equal(vipRes.viralTriggered, true);
+  assert.equal(vipRes.vipBonus, e.vipSuccessBonus);
+  assert.equal(e.isViral(s), true);
+  assert.equal(s.records.vipServed, 1);
+
+  // Test bulk 2x order + active viral tip
+  s.queue = []; s.stations.fill(null);
+  const bulkOrder = e.admit(s, { bulk: true });
+  assert.equal(bulkOrder.bulk, true);
+  assert.ok(e.placeDish(s, 0, bulkOrder.menu));
+  finish(e, s, bulkOrder.id);
+  const bulkRes = e.serve(s, bulkOrder.id);
+  assert.equal(bulkRes.price, e.salePrice(s, bulkOrder.menu) * 2);
+  assert.equal(bulkRes.viralTip, e.viralServeTip);
+});
+
+test("regular keepsake props auto-equip for tips and shop grade promotion unlocks perks", () => {
+  const e = engine(() => .5), s = e.fresh();
+  assert.equal(e.unlockedProps(s).length, 0);
+  assert.equal(e.activePropTip(s), 0);
+
+  // Make 꽃집 사장(guest 6) reach 단골(3 affinity)
+  s.records.guestAffinity[6] = 2;
+  e.advance(s, s.nextArrival);
+  const q = s.queue[0];
+  q.guest = 6; q.menu = 0; // favorite
+  assert.ok(e.placeDish(s, 0, 0));
+  finish(e, s, q.id);
+  const res = e.serve(s, q.id);
+  assert.equal(res.rankUp.level, 1);
+  assert.ok(res.newProps.some(p => p.id === "sticky-notes"));
+  assert.ok(res.newProps.some(p => p.id === "flower-pot"));
+  assert.equal(e.activePropTip(s), 2 * e.propTipEach);
+  assert.ok(e.toggleProp(s, "flower-pot"));
+  assert.equal(e.activePropTip(s), e.propTipEach);
+
+  // Shop grade Lv.1 -> Lv.2 promotion
+  assert.equal(e.shopGradeStatus(s).ready, false);
+  s.total = 30; s.reviewCount = 10; s.reviewStars = 45;
+  s.balance = 50_000;
+  assert.ok(e.unlockMenu(s, 5)); // 5 unlocked menus
+  assert.equal(e.shopGradeStatus(s).ready, true);
+  const beforePrice = e.salePrice(s, 0);
+  const beforeBal = s.balance;
+  const promo = e.promoteShop(s);
+  assert.equal(promo.grade.level, 1);
+  assert.equal(promo.reward, 5000);
+  assert.equal(s.balance, beforeBal + 5000);
+  assert.equal(e.salePrice(s, 0), beforePrice + 200);
+});
+
+test("night market 90s challenge preserves main shift state and awards bonus funds on finish", () => {
+  const e = engine(() => .5), s = e.fresh();
+  assert.equal(e.isNightMarketUnlocked(s), false);
+  s.day = 2;
+  assert.equal(e.isNightMarketUnlocked(s), true);
+  e.advance(s, s.nextArrival);
+  const mainOrder = s.queue[0];
+  assert.ok(e.placeDish(s, 0, mainOrder.menu));
+  const savedElapsed = s.elapsed;
+  const savedBalance = s.balance;
+
+  assert.ok(e.startNightMarket(s));
+  assert.equal(e.isNightMarket(s), true);
+  assert.equal(s.elapsed, 0);
+  e.advance(s, s.nextArrival);
+  const nmOrder = s.queue[0];
+  assert.ok(e.placeDish(s, 0, nmOrder.menu));
+  finish(e, s, nmOrder.id);
+  const nmServe = e.serve(s, nmOrder.id);
+  assert.ok(nmServe.amount > 0);
+  assert.equal(s.balance, savedBalance); // main balance untouched until finish
+
+  // Reload mid-night-market keeps night market + snapshot
+  const reloaded = e.restore(JSON.parse(JSON.stringify(s)));
+  assert.equal(e.isNightMarket(reloaded), true);
+  e.advance(reloaded, e.nightMarketDuration - reloaded.elapsed);
+  assert.equal(reloaded.closed, true);
+  const summary = e.finishNightMarket(reloaded, false);
+  assert.equal(e.isNightMarket(reloaded), false);
+  assert.equal(reloaded.elapsed, savedElapsed);
+  assert.equal(reloaded.queue[0].id, mainOrder.id);
+  assert.equal(summary.newRecord, true);
+  assert.equal(summary.payout, Math.round(summary.sales * 0.25) + 5000);
+  assert.equal(reloaded.balance, savedBalance + summary.payout);
+  assert.equal(reloaded.records.nightMarketPlays, 1);
+  assert.ok(reloaded.celebration?.unlocked.includes("nm-play-1"));
+});
+
+test("day 1 tutorial advances step by step and clears on first serve or skip", () => {
+  const e = engine(() => .5), s = e.fresh();
+  assert.equal(s.tutorialStep, 0);
+  e.advance(s, s.nextArrival);
+  const order = s.queue[0];
+  assert.ok(e.placeDish(s, 0, order.menu));
+  assert.equal(s.tutorialStep, 1);
+  e.advance(s, e.stepDuration(s, 0, order.menu));
+  assert.ok(e.prepareStep(s, order.id, 1, 0));
+  assert.equal(s.tutorialStep, 2);
+  e.advance(s, e.stepDuration(s, 0, order.menu));
+  assert.ok(e.prepareStep(s, order.id, 2, 0));
+  assert.equal(s.tutorialStep, 3);
+  e.advance(s, e.stepDuration(s, 0, order.menu));
+  e.serve(s, order.id, 0);
+  assert.equal(s.tutorialStep, null);
+
+  const s2 = e.fresh();
+  e.dismissTutorial(s2);
+  assert.equal(s2.tutorialStep, null);
 });
